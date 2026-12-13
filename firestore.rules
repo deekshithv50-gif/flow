@@ -1,0 +1,95 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'provider', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'provider', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.provider in ['google', 'email']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceFile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'filePath', 'content', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'filePath', 'content', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') && data.ownerId == userId
+        && data.filePath is string && data.filePath.size() >= 1 && data.filePath.size() <= 120
+        && data.content is string && data.content.size() <= 32000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserOrder(data, userId) {
+      return data.keys().hasAll(['ownerId', 'orderId', 'status', 'paymentMethod', 'total', 'itemCount', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'orderId', 'status', 'paymentMethod', 'total', 'itemCount', 'summary', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') && data.ownerId == userId
+        && data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 32 && data.orderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 80
+        && data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && data.total is number && data.total > 0
+        && data.itemCount is int && data.itemCount >= 1
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400
+        && data.createdAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isVerified() && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'provider', 'updatedAt']);
+      allow delete: if false;
+
+      match /workspaces/{workspaceId} {
+        allow get: if isValidId(userId) && isValidId(workspaceId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(workspaceId) && isVerified() && isOwner(userId) && isValidWorkspaceFile(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(workspaceId) && isVerified() && isOwner(userId)
+          && isValidWorkspaceFile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['filePath', 'content', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(workspaceId) && isVerified() && isOwner(userId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(orderId) && isVerified() && isOwner(userId) && isValidUserOrder(incoming(), userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

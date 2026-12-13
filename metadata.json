@@ -1,0 +1,6 @@
+{
+  "name": "FreshMart",
+  "description": "FreshMart organic produce marketplace connecting local Indian farm vendors with customers, featuring live inventory management, INR checkout, and an editable packaging label studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
